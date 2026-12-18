@@ -47,12 +47,9 @@ En local, con Android Studio Ladybug o más nuevo y JDK 17:
 
 ### Firma
 
-La llave de firma **no está en el repositorio**. Para que cada versión se instale encima de la anterior, añade estos secretos en GitHub (**Settings › Secrets and variables › Actions**):
+No hace falta configurar nada. La primera compilación crea una llave fija y GitHub Actions la guarda en su caché privada (no está en el código). Todas las versiones siguientes se firman con esa misma llave, así **ACTUALIZAR APLICACIÓN** instala encima sin desinstalar. Un trabajo programado dos veces por semana evita que GitHub borre esa caché.
 
-- `CPR_KEYSTORE_BASE64`: el archivo `.jks` codificado en base64
-- `CPR_STORE_PASSWORD`, `CPR_KEY_ALIAS` y `CPR_KEY_PASSWORD`
-
-Sin esos secretos, el APK se firma con una llave de depuración: sirve para probar, pero cada compilación cambia de llave y Android no deja actualizar encima. En ese caso hay que desinstalar antes de instalar.
+Opcional, para tenerla de forma permanente: si defines los secretos `CPR_KEYSTORE_BASE64`, `CPR_STORE_PASSWORD`, `CPR_KEY_ALIAS` y `CPR_KEY_PASSWORD`, se usan esos en lugar de la caché.
 
 ## Arquitectura
 

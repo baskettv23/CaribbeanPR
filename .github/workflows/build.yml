@@ -4,12 +4,29 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+  schedule:
+    # Mantiene viva la llave de firma guardada (GitHub borra cachés sin uso tras 7 días).
+    - cron: '17 13 * * 1,4'
 
 permissions:
   contents: write
 
+env:
+  SIGNING_CACHE_KEY: caribbeanpr-signing-v1
+
 jobs:
+  mantener-llave:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tocar la llave guardada
+        uses: actions/cache/restore@v4
+        with:
+          path: keystore
+          key: ${{ env.SIGNING_CACHE_KEY }}
+
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,24 +43,67 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest -PappVersionCode=${{ github.run_number }}
 
+      - name: Recuperar llave de firma
+        id: keycache
+        uses: actions/cache/restore@v4
+        with:
+          path: keystore
+          key: ${{ env.SIGNING_CACHE_KEY }}
+
       - name: Preparar llave de firma
+        id: signing
         env:
           CPR_KEYSTORE_BASE64: ${{ secrets.CPR_KEYSTORE_BASE64 }}
+          CPR_STORE_PASSWORD: ${{ secrets.CPR_STORE_PASSWORD }}
         run: |
-          if [ -n "$CPR_KEYSTORE_BASE64" ]; then
+          if [ -n "$CPR_KEYSTORE_BASE64" ] && [ -n "$CPR_STORE_PASSWORD" ]; then
             mkdir -p keystore
             echo "$CPR_KEYSTORE_BASE64" | base64 -d > keystore/caribbeanpr.jks
-            echo "Llave de firma fija cargada"
+            echo "Llave desde los secretos del repositorio"
+          elif [ -f keystore/caribbeanpr.jks ] && [ -f keystore/pass.txt ]; then
+            echo "Llave fija recuperada de la caché privada"
           else
-            echo "::warning::Sin secreto CPR_KEYSTORE_BASE64: se firma con llave de depuración"
+            mkdir -p keystore
+            PW=$(openssl rand -hex 20)
+            keytool -genkeypair -keystore keystore/caribbeanpr.jks -storetype PKCS12 \
+              -storepass "$PW" -keypass "$PW" -alias caribbeanpr -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=CaribbeanPR, O=baskettv23, C=PR"
+            echo "$PW" > keystore/pass.txt
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+            echo "Llave fija nueva creada (se usará en todas las versiones siguientes)"
           fi
+
+      - name: Guardar llave nueva
+        if: steps.signing.outputs.generated == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: keystore
+          key: ${{ env.SIGNING_CACHE_KEY }}
 
       - name: Compilar APK
         env:
-          CPR_STORE_PASSWORD: ${{ secrets.CPR_STORE_PASSWORD }}
-          CPR_KEY_ALIAS: ${{ secrets.CPR_KEY_ALIAS }}
-          CPR_KEY_PASSWORD: ${{ secrets.CPR_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:assembleRelease -PappVersionCode=${{ github.run_number }}
+          SECRET_STORE_PASSWORD: ${{ secrets.CPR_STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.CPR_KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.CPR_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_STORE_PASSWORD" ]; then
+            export CPR_STORE_PASSWORD="$SECRET_STORE_PASSWORD"
+            export CPR_KEY_ALIAS="${SECRET_KEY_ALIAS:-caribbeanpr}"
+            export CPR_KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
+          else
+            export CPR_STORE_PASSWORD="$(cat keystore/pass.txt)"
+            export CPR_KEY_ALIAS=caribbeanpr
+            export CPR_KEY_PASSWORD="$CPR_STORE_PASSWORD"
+          fi
+          ./gradlew --no-daemon :app:assembleRelease -PappVersionCode=${{ github.run_number }}
+
+      - name: Comprobar firma fija
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          $APKSIGNER verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -iE "certificate DN|SHA-256 digest" | head -2
+          if $APKSIGNER verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -qi "Android Debug"; then
+            echo "::error::El APK salió con la llave de depuración"; exit 1
+          fi
 
       - name: Preparar archivos
         run: |
@@ -60,7 +120,7 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: CaribbeanPR 1.0.${{ github.run_number }}
-          body: ${{ github.event.head_commit.message }}
+          body: ${{ github.event.head_commit.message || 'Nueva versión de CaribbeanPR' }}
           make_latest: true
           files: |
             CaribbeanPR.apk
