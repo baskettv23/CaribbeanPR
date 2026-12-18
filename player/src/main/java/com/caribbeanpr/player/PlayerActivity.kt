@@ -41,6 +41,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -260,6 +261,8 @@ class PlayerActivity : ComponentActivity() {
 
         player = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(trackSelector)
+            // Arranca con 1,5 s de búfer (antes 2,5 s) para abrir más rápido.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_500, 3_000).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
         player.addListener(object : Player.Listener {

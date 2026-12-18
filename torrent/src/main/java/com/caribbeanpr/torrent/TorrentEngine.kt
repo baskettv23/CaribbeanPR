@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.libtorrent4j.AddTorrentParams
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionHandle
 import org.libtorrent4j.SessionManager
@@ -132,11 +133,35 @@ object TorrentEngine {
         stop()
         val sm = session()
         val dir = downloadDir(context)
-        onProgress(TorrentProgress("Buscando el torrent en la red…", 0f, 0, 0))
-        val data = sm.fetchMagnet(TorrentMath.withTrackers(magnet), 90, dir)
-            ?: throw UserFacingException("No se encontraron pares para este torrent. Prueba otra fuente con más seeders.")
-        coroutineContext.ensureActive()
-        val info = TorrentInfo.bdecode(data)
+        // Se añade el magnet una sola vez: los pares que encuentra al buscar los datos
+        // del torrent se quedan conectados para la descarga (antes se perdían).
+        val uri = TorrentMath.withTrackers(magnet)
+        val hash = AddTorrentParams.parseMagnetUri(uri).infoHashes.best
+        sm.download(uri, dir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        var found: TorrentHandle? = null
+        val searchStarted = System.currentTimeMillis()
+        while (true) {
+            coroutineContext.ensureActive()
+            found = found ?: sm.find(hash)?.takeIf { it.isValid }
+            val st = found?.status()
+            if (st != null && st.hasMetadata()) break
+            onProgress(
+                TorrentProgress(
+                    stage = if ((st?.numPeers() ?: 0) == 0) "Buscando el torrent en la red…" else "Recibiendo datos del torrent…",
+                    buffered = 0f,
+                    peers = st?.numPeers() ?: 0,
+                    speedBytes = st?.downloadRate() ?: 0,
+                    seconds = ((System.currentTimeMillis() - searchStarted) / 1000).toInt(),
+                )
+            )
+            if (System.currentTimeMillis() - searchStarted > 90_000) {
+                found?.let { removeQuietly(it) }
+                throw UserFacingException("No se encontraron pares para este torrent. Prueba otra fuente con más seeders.")
+            }
+            delay(300)
+        }
+        val h = found ?: throw UserFacingException("No se pudo iniciar el torrent")
+        val info = h.torrentFile() ?: throw UserFacingException("No se pudieron leer los datos del torrent")
         val files = info.files()
         val index = fileIdx?.takeIf { it in 0 until files.numFiles() }
             ?: (0 until files.numFiles())
@@ -144,18 +169,18 @@ object TorrentEngine {
                 .maxByOrNull { files.fileSize(it) }
             ?: (0 until files.numFiles()).maxByOrNull { files.fileSize(it) }
             ?: throw UserFacingException("El torrent no tiene archivos")
+        h.prioritizeFiles(Array(files.numFiles()) { if (it == index) Priority.TOP_PRIORITY else Priority.IGNORE })
         val size = files.fileSize(index)
         val free = dir.usableSpace
         if (free < size + 200L * 1024 * 1024) {
+            removeQuietly(h)
             throw UserFacingException(
                 "No hay espacio suficiente: el archivo pesa ${gb(size)} y quedan ${gb(free)} libres. Elige una fuente más pequeña o usa TorBox/Real-Debrid."
             )
         }
-        val priorities = Array(files.numFiles()) { if (it == index) Priority.TOP_PRIORITY else Priority.IGNORE }
-        sm.download(info, dir, null, priorities, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        val handle = sm.find(info.infoHash()) ?: throw UserFacingException("No se pudo iniciar el torrent")
+        val handleReady = h
         val stream = TorrentStream(
-            handle = handle,
+            handle = handleReady,
             file = File(files.filePath(index, dir.absolutePath)),
             name = files.fileName(index),
             fileSize = size,
@@ -170,6 +195,7 @@ object TorrentEngine {
         val head = TorrentMath.piecesFor(BUFFER_BYTES, stream.pieceLength).coerceAtMost(range.count())
         val headPieces = (range.first until range.first + head).toList()
         val tailPieces = listOf(range.last - 1, range.last).filter { it >= range.first && it !in headPieces }
+        val handle = handleReady
         (headPieces + tailPieces).forEachIndexed { i, p -> handle.setPieceDeadline(p, i * 150) }
 
         // Para empezar basta con el inicio del archivo; el final se pide solo si el reproductor lo necesita.
@@ -206,6 +232,14 @@ object TorrentEngine {
             delay(500)
         }
         server().urlFor(stream)
+    }
+
+    private fun removeQuietly(handle: TorrentHandle) {
+        try {
+            session?.remove(handle, SessionHandle.DELETE_FILES)
+        } catch (e: Exception) {
+            ErrorLog.record("torrent.remove", e)
+        }
     }
 
     /** Detiene el torrent actual y borra lo descargado. */
