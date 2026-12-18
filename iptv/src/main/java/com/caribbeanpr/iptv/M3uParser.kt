@@ -74,7 +74,8 @@ object M3uParser {
     /** Decide si la entrada es TV en directo, película o serie según la URL y la categoría. */
     fun inferKind(group: String, url: String): String {
         val u = url.lowercase()
-        val g = group.lowercase()
+        val g = java.text.Normalizer.normalize(group.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
         return when {
             "/movie/" in u -> ContentKind.MOVIE
             "/series/" in u -> ContentKind.SERIES
