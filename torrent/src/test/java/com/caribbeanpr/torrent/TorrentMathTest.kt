@@ -32,4 +32,11 @@ class TorrentMathTest {
         assertEquals("video/x-matroska", TorrentMath.mimeFor("Pelicula.Latino.1080p.MKV"))
         assertEquals("video/mp4", TorrentMath.mimeFor("a.mp4"))
     }
+
+    @Test
+    fun addsTrackersWithoutDuplicates() {
+        val m = "magnet:?xt=urn:btih:abc&tr=" + java.net.URLEncoder.encode("udp://tracker.opentrackr.org:1337/announce", "UTF-8")
+        val out = TorrentMath.withTrackers(m)
+        assertEquals(TorrentMath.publicTrackers.size, out.split("&tr=").size - 1)
+    }
 }

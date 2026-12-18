@@ -123,7 +123,8 @@ data class ParsedStream(
 
         fun formatBytes(b: Long): String = when {
             b >= 1L shl 30 -> String.format(java.util.Locale.US, "%.2f GB", b / 1073741824.0)
-            b >= 1L shl 20 -> String.format(java.util.Locale.US, "%.0f MB", b / 1048576.0)
+            b >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
+            b >= 1L shl 10 -> String.format(java.util.Locale.US, "%.0f KB", b / 1024.0)
             else -> "$b B"
         }
     }

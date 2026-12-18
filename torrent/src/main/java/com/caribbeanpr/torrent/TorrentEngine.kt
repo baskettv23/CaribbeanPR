@@ -15,6 +15,7 @@ import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
+import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
@@ -24,6 +25,8 @@ data class TorrentProgress(
     val buffered: Float,
     val peers: Int,
     val speedBytes: Int,
+    val downloadedBytes: Long = 0,
+    val seconds: Int = 0,
 )
 
 /** Archivo de un torrent que se está reproduciendo. */
@@ -58,12 +61,48 @@ object TorrentEngine {
 
     private fun session(): SessionManager = synchronized(lock) {
         session?.takeIf { it.isRunning } ?: SessionManager(false).also { sm ->
-            val settings = SettingsPack()
-                .connectionsLimit(200)
-                .activeDownloads(2)
-                .uploadRateLimit(150 * 1024)
-            sm.start(SessionParams(settings))
+            sm.start(SessionParams(fastSettings()))
             session = sm
+        }
+    }
+
+    /** Ajustes para encontrar pares rápido y arrancar el video cuanto antes. */
+    private fun fastSettings(): SettingsPack {
+        val sp = SettingsPack()
+            .connectionsLimit(500)
+            .activeDownloads(3)
+            .activeLimit(15)
+            .maxPeerlistSize(4000)
+            .uploadRateLimit(150 * 1024)
+        fun int(type: settings_pack.int_types, value: Int) = sp.setInteger(type.swigValue(), value)
+        fun bool(type: settings_pack.bool_types, value: Boolean) = sp.setBoolean(type.swigValue(), value)
+        int(settings_pack.int_types.connection_speed, 200)
+        int(settings_pack.int_types.torrent_connect_boost, 100)
+        int(settings_pack.int_types.peer_connect_timeout, 7)
+        int(settings_pack.int_types.request_timeout, 10)
+        int(settings_pack.int_types.piece_timeout, 10)
+        int(settings_pack.int_types.max_out_request_queue, 1500)
+        int(settings_pack.int_types.min_reconnect_time, 2)
+        bool(settings_pack.bool_types.announce_to_all_trackers, true)
+        bool(settings_pack.bool_types.announce_to_all_tiers, true)
+        bool(settings_pack.bool_types.strict_end_game_mode, true)
+        bool(settings_pack.bool_types.smooth_connects, false)
+        bool(settings_pack.bool_types.dht_aggressive_lookups, true)
+        bool(settings_pack.bool_types.enable_dht, true)
+        bool(settings_pack.bool_types.enable_lsd, true)
+        sp.setString(
+            settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
+            "dht.libtorrent.org:25401,router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.utorrent.com:6881,dht.aelitis.com:6881",
+        )
+        return sp
+    }
+
+    /** Enciende el motor (DHT y conexiones) antes de que el usuario elija una fuente. */
+    fun warmUp() {
+        try {
+            session()
+        } catch (e: Throwable) {
+            ErrorLog.record("torrent.warmup", e)
         }
     }
 
@@ -94,7 +133,7 @@ object TorrentEngine {
         val sm = session()
         val dir = downloadDir(context)
         onProgress(TorrentProgress("Buscando el torrent en la red…", 0f, 0, 0))
-        val data = sm.fetchMagnet(magnet, 90, dir)
+        val data = sm.fetchMagnet(TorrentMath.withTrackers(magnet), 90, dir)
             ?: throw UserFacingException("No se encontraron pares para este torrent. Prueba otra fuente con más seeders.")
         coroutineContext.ensureActive()
         val info = TorrentInfo.bdecode(data)
@@ -133,21 +172,33 @@ object TorrentEngine {
         val tailPieces = listOf(range.last - 1, range.last).filter { it >= range.first && it !in headPieces }
         (headPieces + tailPieces).forEachIndexed { i, p -> handle.setPieceDeadline(p, i * 150) }
 
-        val wanted = headPieces + tailPieces
+        // Para empezar basta con el inicio del archivo; el final se pide solo si el reproductor lo necesita.
+        val startPieces = (range.first until range.first + TorrentMath.piecesFor(START_BYTES, stream.pieceLength).coerceAtMost(range.count())).toList()
+        val targetBytes = startPieces.size.toLong() * stream.pieceLength
         val started = System.currentTimeMillis()
         while (true) {
             coroutineContext.ensureActive()
-            val have = wanted.count { handle.havePiece(it) }
+            val have = startPieces.count { handle.havePiece(it) }
             val status = handle.status()
+            val done = status.totalWantedDone()
+            val fraction = if (have == startPieces.size) 1f else (done.toFloat() / targetBytes).coerceIn(have.toFloat() / startPieces.size, 0.99f)
+            val peers = status.numPeers()
+            val waited = ((System.currentTimeMillis() - started) / 1000).toInt()
             onProgress(
                 TorrentProgress(
-                    stage = if (status.numPeers() == 0) "Conectando con pares…" else "Cargando búfer…",
-                    buffered = have.toFloat() / wanted.size,
-                    peers = status.numPeers(),
+                    stage = when {
+                        peers == 0 -> "Conectando con pares…"
+                        peers < 5 && waited > 20 -> "Pocos pares ($peers): si no avanza, prueba otra fuente con más seeders"
+                        else -> "Cargando búfer…"
+                    },
+                    buffered = fraction,
+                    peers = peers,
                     speedBytes = status.downloadRate(),
+                    downloadedBytes = done,
+                    seconds = waited,
                 )
             )
-            if (have == wanted.size) break
+            if (have == startPieces.size) break
             if (System.currentTimeMillis() - started > START_TIMEOUT_MS) {
                 stop()
                 throw UserFacingException("El torrent va muy lento (pocos seeders). Prueba otra fuente.")
@@ -183,6 +234,7 @@ object TorrentEngine {
     private fun gb(bytes: Long) = String.format(java.util.Locale.US, "%.1f GB", bytes / 1073741824.0)
 
     private const val BUFFER_BYTES = 12L * 1024 * 1024
+    private const val START_BYTES = 4L * 1024 * 1024
     private const val READ_AHEAD_BYTES = 40L * 1024 * 1024
     private const val START_TIMEOUT_MS = 4 * 60 * 1000L
 }
@@ -215,6 +267,31 @@ object TorrentMath {
             val end = endText.toLongOrNull()?.coerceAtMost(size - 1) ?: (size - 1)
             if (end < start) null else start to end
         }
+    }
+
+    /** Trackers públicos que se añaden a cada magnet para encontrar más pares. */
+    val publicTrackers = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "udp://tracker.theoks.net:6969/announce",
+        "udp://opentracker.io:6969/announce",
+        "http://tracker.opentrackr.org:1337/announce",
+        "https://tracker.tamersunion.org:443/announce",
+    )
+
+    fun withTrackers(magnet: String): String {
+        val existing = magnet.split('&').filter { it.startsWith("tr=") }
+            .map { java.net.URLDecoder.decode(it.removePrefix("tr="), "UTF-8") }.toSet()
+        return magnet + publicTrackers.filter { it !in existing }
+            .joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") }
     }
 
     fun mimeFor(name: String): String = when (name.substringAfterLast('.').lowercase()) {

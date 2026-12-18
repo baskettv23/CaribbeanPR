@@ -286,6 +286,10 @@ fun StreamsScreen(route: Route.Streams) {
     var torrentChoice by remember { mutableStateOf<ParsedStream?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(Unit) {
+        // Enciende el motor de torrents de antemano para que encuentre pares antes.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.caribbeanpr.torrent.TorrentEngine.warmUp() }
+    }
     LaunchedEffect(route, attempt) {
         results.clear()
         finished = false
@@ -442,7 +446,8 @@ private fun TorrentDialog(s: ParsedStream, title: String, poster: String?, histo
                     Text(p.stage)
                     androidx.compose.material3.LinearProgressIndicator(progress = { p.buffered }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Búfer ${(p.buffered * 100).toInt()}% · ${p.peers} pares · ${com.caribbeanpr.addons.ParsedStream.formatBytes(p.speedBytes.toLong())}/s",
+                        "Búfer ${(p.buffered * 100).toInt()}% · ${p.peers} pares · ${com.caribbeanpr.addons.ParsedStream.formatBytes(p.speedBytes.toLong())}/s · " +
+                            "${com.caribbeanpr.addons.ParsedStream.formatBytes(p.downloadedBytes)} descargados · ${p.seconds}s",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     SoftButton("Cancelar", onClick = { cancel() })
