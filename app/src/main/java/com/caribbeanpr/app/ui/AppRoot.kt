@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
@@ -71,6 +72,16 @@ sealed interface Route {
     data object Favorites : Route
     data object History : Route
     data object Cloud : Route
+    data object Addons : Route
+    data class Streams(
+        val type: String,
+        val tmdbId: Long,
+        val title: String,
+        val poster: String?,
+        val season: Int? = null,
+        val episode: Int? = null,
+    ) : Route
+    data class Catalog(val catalog: com.caribbeanpr.tmdb.TmdbCatalog) : Route
     data object Settings : Route
     data class Tmdb(val type: String, val id: Long) : Route
     data class XtreamSeries(val playlistId: Long, val seriesId: String, val title: String, val poster: String?) : Route
@@ -104,6 +115,7 @@ private val navItems = listOf(
     NavItem(Route.Series, "Series", Icons.AutoMirrored.Filled.List),
     NavItem(Route.Favorites, "Favoritos", Icons.Filled.Favorite),
     NavItem(Route.History, "Historial", Icons.Filled.DateRange),
+    NavItem(Route.Addons, "Addons", Icons.Filled.Build),
     NavItem(Route.Cloud, "Nube", Icons.Filled.AccountCircle),
     NavItem(Route.Settings, "Ajustes", Icons.Filled.Settings),
 )
@@ -139,6 +151,9 @@ fun AppRoot(start: Route) {
                     Route.Favorites -> FavoritesScreen()
                     Route.History -> HistoryScreen()
                     Route.Cloud -> CloudScreen()
+                    Route.Addons -> com.caribbeanpr.app.ui.screens.AddonsScreen()
+                    is Route.Streams -> com.caribbeanpr.app.ui.screens.StreamsScreen(route)
+                    is Route.Catalog -> com.caribbeanpr.app.ui.screens.CatalogGridScreen(route.catalog)
                     Route.Settings -> SettingsScreen()
                     is Route.Tmdb -> TmdbDetailScreen(route.type, route.id)
                     is Route.XtreamSeries -> XtreamSeriesScreen(route)

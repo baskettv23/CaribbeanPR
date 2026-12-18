@@ -79,7 +79,10 @@ data class TmdbDetail(
     val seasons: List<TmdbSeasonSummary> = emptyList(),
     val credits: TmdbCredits? = null,
     val recommendations: TmdbPage? = null,
+    @SerialName("imdb_id") val imdbId: String? = null,
+    @SerialName("external_ids") val externalIds: TmdbExternalIds? = null,
 ) {
+    val imdb: String? get() = (imdbId ?: externalIds?.imdbId)?.takeIf { it.startsWith("tt") }
     val displayTitle: String get() = title ?: name ?: "Sin título"
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.length == 4 }
     val minutes: Int? get() = runtime ?: episodeRunTime.firstOrNull()
@@ -103,3 +106,9 @@ data class TmdbSeason(
     val name: String? = null,
     val episodes: List<TmdbEpisode> = emptyList(),
 )
+
+@Serializable
+data class TmdbExternalIds(@SerialName("imdb_id") val imdbId: String? = null)
+
+@Serializable
+data class TmdbGenreList(val genres: List<TmdbGenre> = emptyList())

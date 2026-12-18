@@ -24,4 +24,5 @@ include(
     ":torbox",
     ":realdebrid",
     ":updater",
+    ":addons",
 )

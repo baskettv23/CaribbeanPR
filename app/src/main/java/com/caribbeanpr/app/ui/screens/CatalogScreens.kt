@@ -76,7 +76,13 @@ import com.caribbeanpr.core.data.ContentKind
 import com.caribbeanpr.core.onErr
 import com.caribbeanpr.core.onOk
 import com.caribbeanpr.iptv.XtreamClient
+import com.caribbeanpr.tmdb.TmdbCatalog
+import com.caribbeanpr.tmdb.ExternalRatings
+import com.caribbeanpr.app.ui.ColorBadge
+import com.caribbeanpr.app.ui.SoftButton
+import com.caribbeanpr.app.ui.posterUrls
 import com.caribbeanpr.tmdb.TmdbDetail
+import com.caribbeanpr.core.getOrNull
 import com.caribbeanpr.tmdb.TmdbImages
 import com.caribbeanpr.tmdb.TmdbItem
 import com.caribbeanpr.tmdb.TmdbRow
@@ -165,22 +171,43 @@ private fun DiscoverTab(isMovies: Boolean, onOpen: (TmdbItem) -> Unit) {
         )
         return
     }
-    val rowsToShow = if (isMovies) {
-        listOf(TmdbRow.POPULAR_MOVIES, TmdbRow.NOW_PLAYING, TmdbRow.TOP_MOVIES)
-    } else {
-        listOf(TmdbRow.POPULAR_TV, TmdbRow.ON_AIR, TmdbRow.TOP_TV)
-    }
-    val rows = remember(isMovies) { mutableStateMapOf<TmdbRow, List<TmdbItem>>() }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(isMovies) {
-        rowsToShow.forEach { row -> container.tmdb.row(row).onOk { rows[row] = it }.onErr { error = it } }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
-        error?.let { item { MessageBox(it) } }
-        if (rows.isEmpty() && error == null) item { LoadingBox() }
-        rowsToShow.forEach { row ->
-            rows[row]?.let { list -> item { TmdbRowView(row.title, list, onOpen) } }
+    val type = if (isMovies) "movie" else "tv"
+    var catalogs by remember(type) { mutableStateOf<Load<List<TmdbCatalog>>>(Load.Loading) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(type, attempt) { catalogs = container.tmdb.catalogs(type).toLoad() }
+    when (val c = catalogs) {
+        Load.Loading -> LoadingBox()
+        is Load.Failed -> MessageBox(c.message, actionLabel = "Reintentar", onAction = { attempt++ })
+        is Load.Done -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+            item {
+                Text(
+                    "${c.value.size} catálogos: tendencias, listas oficiales, plataformas, idiomas y todos los géneros.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+            items(c.value, key = { it.key }) { catalog ->
+                CatalogRow(catalog, onOpen = onOpen, onSeeAll = { nav.push(Route.Catalog(catalog)) })
+            }
         }
+    }
+}
+
+/** Fila de un catálogo: carga su primera página solo cuando aparece en pantalla. */
+@Composable
+fun CatalogRow(catalog: TmdbCatalog, onOpen: (TmdbItem) -> Unit, onSeeAll: () -> Unit) {
+    val container = LocalContainer.current
+    var items by remember(catalog.key) { mutableStateOf<List<TmdbItem>?>(null) }
+    LaunchedEffect(catalog.key) {
+        items = container.tmdb.page(catalog, 1).getOrNull()?.results.orEmpty()
+    }
+    val list = items
+    when {
+        list == null -> Column(Modifier.height(280.dp)) {
+            SectionTitle(catalog.title)
+            LoadingBox()
+        }
+        list.isNotEmpty() -> TmdbRowView(catalog.title, list, onSeeAll = onSeeAll, onClick = onOpen)
     }
 }
 
@@ -218,6 +245,13 @@ private fun DetailContent(type: String, d: TmdbDetail) {
     val seasons = d.seasons.filter { it.seasonNumber > 0 }
     var seasonNumber by remember(d.id) { mutableIntStateOf(seasons.firstOrNull()?.seasonNumber ?: 1) }
     var season by remember(d.id) { mutableStateOf<Load<TmdbSeason>?>(null) }
+    var ratings by remember(d.id) { mutableStateOf<ExternalRatings?>(null) }
+    LaunchedEffect(d.id) {
+        val imdb = d.imdb
+        if (imdb != null && container.ratings.hasOmdb()) ratings = container.ratings.ratings(imdb).getOrNull()
+    }
+    val (posterMain, posterBackup) = posterUrls(type, d.id, d.posterPath)
+    val tmdbPoster = TmdbImages.poster(d.posterPath)
     if (type == "tv" && seasons.isNotEmpty()) {
         LaunchedEffect(d.id, seasonNumber) {
             season = Load.Loading
@@ -256,9 +290,10 @@ private fun DetailContent(type: String, d: TmdbDetail) {
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     AsyncImage(
-                        model = TmdbImages.poster(d.posterPath),
+                        model = posterMain,
                         contentDescription = d.displayTitle,
                         contentScale = ContentScale.Crop,
+                        error = posterBackup?.let { coil.compose.rememberAsyncImagePainter(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -272,6 +307,7 @@ private fun DetailContent(type: String, d: TmdbDetail) {
                         if (d.voteAverage > 0) String.format(Locale.US, "★ %.1f", d.voteAverage) else null,
                     ).joinToString("  ·  ")
                     Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    RatingsRow(d.voteAverage, ratings, container.ratings.hasOmdb())
                     if (d.genres.isNotEmpty()) {
                         Text(d.genres.joinToString(", ") { it.name }, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(top = 4.dp))
                     }
@@ -285,6 +321,20 @@ private fun DetailContent(type: String, d: TmdbDetail) {
                     )
                     Spacer(Modifier.height(16.dp))
                     AccentButton(
+                        if (type == "tv") "Ver fuentes · T$seasonNumber E1" else "Ver fuentes (addons)",
+                        icon = Icons.Filled.PlayArrow,
+                        onClick = {
+                            nav.push(
+                                if (type == "tv") {
+                                    Route.Streams(type, d.id, d.displayTitle, tmdbPoster, seasonNumber, 1)
+                                } else {
+                                    Route.Streams(type, d.id, d.displayTitle, tmdbPoster)
+                                }
+                            )
+                        },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SoftButton(
                         "Buscar en mis listas",
                         icon = Icons.Filled.Search,
                         onClick = {
@@ -333,10 +383,17 @@ private fun DetailContent(type: String, d: TmdbDetail) {
                 Load.Loading, null -> item { LoadingBox() }
                 is Load.Failed -> item { MessageBox(st.message) }
                 is Load.Done -> items(st.value.episodes, key = { "e${it.id}" }) { ep ->
+                    val epShape = RoundedCornerShape(12.dp)
                     Row(
                         Modifier
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                            .focusGlow(epShape)
+                            .clip(epShape)
+                            .clickable {
+                                nav.push(Route.Streams(type, d.id, d.displayTitle, tmdbPoster, ep.seasonNumber.takeIf { it > 0 } ?: seasonNumber, ep.episodeNumber))
+                            }
+                            .padding(6.dp),
                     ) {
                         Box(
                             Modifier
@@ -475,6 +532,29 @@ fun XtreamSeriesScreen(route: Route.XtreamSeries) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Calificaciones a colores: TMDB, IMDb, Rotten Tomatoes y Metacritic. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RatingsRow(tmdbVote: Double, ratings: ExternalRatings?, hasOmdb: Boolean) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (tmdbVote > 0) ColorBadge(String.format(Locale.US, "TMDB %.1f", tmdbVote), 0xFF01B4E4)
+        ratings?.imdb?.let { ColorBadge(String.format(Locale.US, "IMDb %.1f", it), 0xFFF5C518, textColor = Color.Black) }
+        ratings?.rottenTomatoes?.let { rt ->
+            if (rt >= 60) ColorBadge("🍅 $rt% Fresco", 0xFFFA320A) else ColorBadge("🤢 $rt% Podrido", 0xFF0AC855)
+        }
+        ratings?.metacritic?.let { mc ->
+            ColorBadge("Metacritic $mc", if (mc >= 61) 0xFF66CC33 else if (mc >= 40) 0xFFFFCC33 else 0xFFFF0000, textColor = if (mc in 40..60) Color.Black else Color.White)
+        }
+        if (!hasOmdb) {
+            Text("Añade OMDb en Cuentas para ver Rotten Tomatoes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

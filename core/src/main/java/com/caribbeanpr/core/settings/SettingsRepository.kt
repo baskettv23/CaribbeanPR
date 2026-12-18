@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -36,6 +37,9 @@ data class AppSettings(
     val resumePlayback: Boolean = true,
     val reconnectAttempts: Int = 5,
     val userAgent: String = "CaribbeanPR/1.0 (Android)",
+    val rpdbEnabled: Boolean = true,
+    val disabledAddons: Set<String> = emptySet(),
+    val maxStreamSizeGb: Int = 0,
 )
 
 object SettingsKeys {
@@ -54,6 +58,9 @@ object SettingsKeys {
     val RESUME_PLAYBACK = booleanPreferencesKey("resume_playback")
     val RECONNECT_ATTEMPTS = intPreferencesKey("reconnect_attempts")
     val USER_AGENT = stringPreferencesKey("user_agent")
+    val RPDB_ENABLED = booleanPreferencesKey("rpdb_enabled")
+    val DISABLED_ADDONS = stringSetPreferencesKey("disabled_addons")
+    val MAX_STREAM_SIZE_GB = intPreferencesKey("max_stream_size_gb")
 }
 
 class SettingsRepository(private val context: Context) {
@@ -78,6 +85,9 @@ class SettingsRepository(private val context: Context) {
                 resumePlayback = p[SettingsKeys.RESUME_PLAYBACK] ?: defaults.resumePlayback,
                 reconnectAttempts = p[SettingsKeys.RECONNECT_ATTEMPTS] ?: defaults.reconnectAttempts,
                 userAgent = p[SettingsKeys.USER_AGENT] ?: defaults.userAgent,
+                rpdbEnabled = p[SettingsKeys.RPDB_ENABLED] ?: defaults.rpdbEnabled,
+                disabledAddons = p[SettingsKeys.DISABLED_ADDONS] ?: defaults.disabledAddons,
+                maxStreamSizeGb = p[SettingsKeys.MAX_STREAM_SIZE_GB] ?: defaults.maxStreamSizeGb,
             )
         }
 

@@ -5,10 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.caribbeanpr.core.Core
+import com.caribbeanpr.addons.AddonRepository
 import com.caribbeanpr.core.ErrorLog
 import com.caribbeanpr.iptv.IptvRepository
 import com.caribbeanpr.iptv.IptvScheduler
 import com.caribbeanpr.realdebrid.RealDebridRepository
+import com.caribbeanpr.tmdb.RatingsRepository
 import com.caribbeanpr.tmdb.TmdbRepository
 import com.caribbeanpr.torbox.TorBoxRepository
 import com.caribbeanpr.updater.UpdateManager
@@ -42,6 +44,8 @@ class AppContainer(app: Application) {
     val torbox: TorBoxRepository by lazy { TorBoxRepository(Core.secure, Core.http) }
     val realDebrid: RealDebridRepository by lazy { RealDebridRepository(Core.secure, Core.http) }
     val updater: UpdateManager by lazy { UpdateManager(app, Core.http, BuildConfig.GITHUB_REPO, BuildConfig.VERSION_NAME) }
+    val addons: AddonRepository by lazy { AddonRepository(Core.secure, Core.settings, Core.http) }
+    val ratings: RatingsRepository by lazy { RatingsRepository(Core.secure, Core.http) }
     val playback: Playback by lazy { Playback(app, this) }
 }
 

@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
+import com.caribbeanpr.tmdb.RatingsRepository
 import com.caribbeanpr.app.AppContainer
 import com.caribbeanpr.core.Outcome
 import com.caribbeanpr.core.data.ChannelEntity
@@ -74,6 +76,19 @@ import java.util.Date
 import java.util.Locale
 
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("Contenedor no disponible") }
+
+/** Si no es null, los pósters de TMDB se piden a RPDB (con calificaciones). */
+data class RpdbConfig(val key: String)
+
+val LocalRpdb = staticCompositionLocalOf<RpdbConfig?> { null }
+
+/** Devuelve (póster principal, póster de respaldo). Con RPDB activo, el de TMDB queda de respaldo. */
+@Composable
+fun posterUrls(type: String, tmdbId: Long, posterPath: String?): Pair<String?, String?> {
+    val rpdb = LocalRpdb.current
+    val tmdb = TmdbImages.poster(posterPath)
+    return if (rpdb != null) RatingsRepository.rpdbPoster(rpdb.key, type, tmdbId) to tmdb else tmdb to null
+}
 
 /** Estado de carga de una pantalla. */
 sealed interface Load<out T> {
@@ -221,6 +236,7 @@ fun PosterCard(
     subtitle: String? = null,
     width: Dp = 130.dp,
     progress: Float? = null,
+    fallback: String? = null,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Column(
@@ -239,7 +255,14 @@ fun PosterCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             if (image != null) {
-                AsyncImage(model = image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                val errorPainter = fallback?.let { rememberAsyncImagePainter(it) }
+                AsyncImage(
+                    model = image,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    error = errorPainter,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 Text(
                     title,
@@ -343,17 +366,34 @@ fun ChannelTile(
 }
 
 @Composable
-fun TmdbRowView(title: String, items: List<TmdbItem>, onClick: (TmdbItem) -> Unit) {
+fun TmdbRowView(title: String, items: List<TmdbItem>, onSeeAll: (() -> Unit)? = null, onClick: (TmdbItem) -> Unit) {
     Column {
-        SectionTitle(title)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle(title, Modifier.weight(1f))
+            if (onSeeAll != null) {
+                Text(
+                    "Ver todo ›",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .padding(end = 20.dp)
+                        .focusGlow(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSeeAll)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(items) { item ->
+                val (poster, backup) = posterUrls(item.type, item.id, item.posterPath)
                 PosterCard(
                     title = item.displayTitle,
-                    image = TmdbImages.poster(item.posterPath),
+                    image = poster,
+                    fallback = backup,
                     onClick = { onClick(item) },
                     subtitle = listOfNotNull(
                         item.year,
@@ -466,4 +506,17 @@ fun Field(
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }, onSearch = { onDone?.invoke() }, onGo = { onDone?.invoke() }),
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** Insignia de color (calidad, idioma, caché, addon, calificaciones…). */
+@Composable
+fun ColorBadge(text: String, color: Long, textColor: Color = Color.White) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(color))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(text, color = textColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }

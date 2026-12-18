@@ -281,6 +281,10 @@ private fun AccountsSection() {
         )
     }
     var deviceCode by remember { mutableStateOf<RdDeviceCode?>(null) }
+    var omdbKey by remember { mutableStateOf("") }
+    var omdbStatus by remember { mutableStateOf(if (container.ratings.hasOmdb()) "Clave guardada" else "Sin configurar") }
+    var rpdbKey by remember { mutableStateOf("") }
+    val appSettings = settingsState()
 
     ScrollBody {
         if (!Core.secure.isPersistent) {
@@ -379,6 +383,49 @@ private fun AccountsSection() {
                 }
             })
             Hint("El token privado está en real-debrid.com/apitoken. El inicio con código renueva el acceso solo.")
+        }
+
+        SettingsCard("Rotten Tomatoes · IMDb · Metacritic (OMDb)") {
+            Text("Estado: $omdbStatus", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Field(omdbKey, { omdbKey = it }, "Clave de OMDb", secret = true, imeAction = ImeAction.Done)
+            FlowButtons {
+                AccentButton("Guardar y validar", onClick = {
+                    if (omdbKey.isBlank()) context.toast("Escribe tu clave de OMDb") else scope.launch {
+                        container.ratings.saveOmdb(omdbKey)
+                        omdbKey = ""
+                        omdbStatus = "Validando…"
+                        omdbStatus = container.ratings.validateOmdb().label { "Conectado (🍅 ${it.rottenTomatoes ?: "?"}% de prueba)" }
+                    }
+                })
+                SoftButton("Desconectar", icon = Icons.Filled.Close, onClick = {
+                    container.ratings.saveOmdb(null)
+                    omdbStatus = "Sin configurar"
+                })
+            }
+            Hint("Gratis en omdbapi.com/apikey.aspx. Muestra el Tomatómetro, IMDb y Metacritic en cada ficha.")
+        }
+
+        SettingsCard("RPDB · pósters con calificaciones") {
+            SwitchRow("Usar pósters de RPDB", "Carátulas con las notas impresas (IMDb, Rotten Tomatoes…)", appSettings.rpdbEnabled) {
+                scope.launch { Core.settings.set(SettingsKeys.RPDB_ENABLED, it) }
+            }
+            Text(
+                if (container.ratings.hasOwnRpdbKey()) "Usando tu clave de RPDB" else "Usando la clave gratuita de RPDB",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Field(rpdbKey, { rpdbKey = it }, "Tu clave de RPDB (opcional)", secret = true, imeAction = ImeAction.Done)
+            FlowButtons {
+                SoftButton("Guardar clave", icon = Icons.Filled.Check, onClick = {
+                    container.ratings.saveRpdb(rpdbKey.ifBlank { null })
+                    rpdbKey = ""
+                    context.toast("Guardado. Reinicia la app para aplicar la clave.")
+                })
+                SoftButton("Usar clave gratuita", onClick = {
+                    container.ratings.saveRpdb(null)
+                    context.toast("Usando la clave gratuita")
+                })
+            }
+            Hint("Si un póster no está en RPDB se muestra el de TMDB.")
         }
     }
 }

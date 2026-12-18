@@ -11,6 +11,8 @@ import androidx.lifecycle.lifecycleScope
 import com.caribbeanpr.app.ui.AppRoot
 import com.caribbeanpr.app.ui.CaribbeanTheme
 import com.caribbeanpr.app.ui.LocalContainer
+import com.caribbeanpr.app.ui.LocalRpdb
+import com.caribbeanpr.app.ui.RpdbConfig
 import com.caribbeanpr.app.ui.Route
 import com.caribbeanpr.core.Core
 import kotlinx.coroutines.launch
@@ -31,7 +33,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by Core.settings.flow.collectAsStateWithLifecycle(initialValue = initial)
             CaribbeanTheme(settings.theme) {
-                CompositionLocalProvider(LocalContainer provides container) {
+                val rpdb = if (settings.rpdbEnabled) RpdbConfig(container.ratings.rpdbKey()) else null
+                CompositionLocalProvider(LocalContainer provides container, LocalRpdb provides rpdb) {
                     AppRoot(start)
                 }
             }

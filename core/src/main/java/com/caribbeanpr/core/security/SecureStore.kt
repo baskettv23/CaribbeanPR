@@ -63,6 +63,10 @@ class SecureStore(context: Context) {
         const val RD_CLIENT_SECRET = "rd_client_secret"
         const val RD_EXPIRES_AT = "rd_expires_at"
         const val RD_MODE = "rd_mode"
+        const val OMDB = "omdb_key"
+        const val RPDB = "rpdb_key"
+        const val CUSTOM_ADDONS = "custom_addons"
+        fun historyUrl(historyKey: String) = "hist_url_$historyKey"
         fun xtream(playlistId: Long) = "xtream_pw_$playlistId"
     }
 

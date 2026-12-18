@@ -94,6 +94,47 @@ class TmdbRepository(
         cached("season:$tvId:$season:$lang") { api.season(tvId, season, lang) }
     }
 
+    // ---------- Todos los catálogos ----------
+
+    /** Catálogos base + uno por cada género oficial de TMDB. */
+    suspend fun catalogs(type: String): Outcome<List<TmdbCatalog>> = outcome("tmdb.catalogs") {
+        requireKey()
+        val lang = language()
+        val genres = cached("genres:$type:$lang") { api.genres(type, lang).genres }
+        TmdbCatalogs.base(type) + genres.map { TmdbCatalogs.genre(type, it) }
+    }
+
+    suspend fun page(catalog: TmdbCatalog, page: Int = 1): Outcome<TmdbPage> = outcome("tmdb.page") {
+        requireKey()
+        val lang = language()
+        cached("page:${catalog.key}:$page:$lang") {
+            val result = when (catalog.source) {
+                TmdbCatalog.Source.TRENDING_DAY -> api.trendingWindow(catalog.type, "day", lang, page)
+                TmdbCatalog.Source.TRENDING_WEEK -> api.trendingWindow(catalog.type, "week", lang, page)
+                TmdbCatalog.Source.LIST ->
+                    if (catalog.type == "tv") api.tvList(catalog.path, lang, page) else api.movieList(catalog.path, lang, page)
+                TmdbCatalog.Source.DISCOVER -> api.discover(catalog.type, resolveParams(catalog.params), lang, page)
+            }
+            result.copy(results = result.results.filter { it.mediaType != "person" }.map { if (it.mediaType == null) it.copy(mediaType = catalog.type) else it })
+        }
+    }
+
+    /** IMDb id necesario para los addons. */
+    suspend fun imdbId(type: String, id: Long): Outcome<String> = outcome("tmdb.imdb") {
+        requireKey()
+        val fromDetail = (detail(type, id) as? Outcome.Ok)?.value?.imdb
+        fromDetail ?: cached("imdb:$type:$id") { api.externalIds(type, id).imdbId.orEmpty() }.takeIf { it.startsWith("tt") }
+            ?: throw UserFacingException("TMDB no tiene el código IMDb de este título")
+    }
+
+    private fun resolveParams(params: Map<String, String>): Map<String, String> = params.mapValues { (_, v) ->
+        if (v == "__LAST_90_DAYS__") {
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() - 90L * 24 * 3600 * 1000))
+        } else {
+            v
+        }
+    }
+
     private fun requireKey() {
         if (!hasKey()) throw UserFacingException("Configura tu clave TMDB en Ajustes › Cuentas")
     }

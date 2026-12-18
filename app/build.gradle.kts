@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":torbox"))
     implementation(project(":realdebrid"))
     implementation(project(":updater"))
+    implementation(project(":addons"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

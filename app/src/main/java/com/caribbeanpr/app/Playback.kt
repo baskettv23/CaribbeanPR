@@ -10,7 +10,10 @@ import com.caribbeanpr.core.data.ContentKind
 import com.caribbeanpr.core.data.HistoryEntity
 import com.caribbeanpr.core.getOrNull
 import com.caribbeanpr.core.outcome
+import com.caribbeanpr.core.security.SecureStore
 import com.caribbeanpr.core.settings.SettingsKeys
+import com.caribbeanpr.addons.ParsedStream
+import android.net.Uri
 import com.caribbeanpr.iptv.XtreamClient
 import com.caribbeanpr.player.PlayerActivity
 import com.caribbeanpr.torbox.TbFile
@@ -71,10 +74,35 @@ class Playback(private val context: Context, private val container: AppContainer
                 is Outcome.Ok -> r.value.download
                 is Outcome.Err -> throw UserFacingException(r.message)
             }
+            ref.startsWith("secure:") -> Core.secure.get(SecureStore.Keys.historyUrl(item.key))
+                ?: throw UserFacingException("Este enlace ya no está disponible. Ábrelo otra vez desde sus fuentes.")
             else -> container.iptv.resolve(item.playlistId, ref)
         }
         Core.db.historyDao().upsert(item.copy(lastPlayed = System.currentTimeMillis()))
         launch(url, item.title, item.key, live = item.kind == ContentKind.LIVE)
+    }
+
+    /**
+     * Reproduce una fuente de un addon. La URL (que puede llevar la clave del debrid)
+     * se guarda cifrada; el historial solo guarda una referencia.
+     */
+    suspend fun playAddonStream(stream: ParsedStream, title: String, poster: String?, historyKey: String): Outcome<Unit> =
+        outcome("play.addon") {
+            val url = stream.url ?: throw UserFacingException("Esta fuente es solo torrent: envíala a TorBox o ábrela en una app de torrents")
+            Core.secure.put(SecureStore.Keys.historyUrl(historyKey), url)
+            remember(historyKey, title, poster, null, "secure:$historyKey", ContentKind.MOVIE)
+            launch(url, title, historyKey, live = false)
+        }
+
+    /** Envía un magnet a TorBox para descargarlo en la nube (luego se ve desde Nube). */
+    suspend fun sendToTorBox(magnet: String): Outcome<Unit> = container.torbox.addMagnet(magnet)
+
+    /** Abre el magnet en una app de torrents instalada (TorrServe, LibreTorrent, Stremio…). */
+    fun openMagnetExternally(magnet: String): Boolean = try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(magnet)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) {
+        false
     }
 
     private suspend fun remember(key: String, title: String, poster: String?, playlistId: Long?, ref: String, kind: String) {

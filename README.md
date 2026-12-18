@@ -11,9 +11,11 @@ Diseño premium con fondo negro, azul eléctrico y violeta.
 |---|---|
 | **Reproductor** | ExoPlayer Media3: HLS, MPEG-DASH, MP4 y TS. Pistas de audio, subtítulos, velocidad, relación de aspecto, gestos de brillo y volumen, continuar donde lo dejaste, reconexión automática y control remoto de TV (Menú = aspecto). |
 | **IPTV** | Listas M3U/M3U8 por URL o archivo, Xtream Codes (TV, películas y series con episodios), guía EPG XMLTV (también .gz), categorías, búsqueda, favoritos, historial y actualización manual o programada. |
-| **TMDB** | Tendencias, populares, mejor valoradas, fichas con sinopsis, géneros, reparto, temporadas, episodios y recomendaciones. «Buscar en mis listas» localiza el título en tus fuentes. |
+| **TMDB** | **Todos los catálogos**: tendencias del día y de la semana, listas oficiales, Netflix, Prime Video, Disney+, Max, Apple TV+, Paramount+, Hulu, Peacock, ViX y Crunchyroll, en español, México, Puerto Rico, coreanas, anime, clásicos, aclamadas y **todos los géneros**, con «Ver todo» y carga infinita. También populares, mejor valoradas, fichas con sinopsis, géneros, reparto, temporadas, episodios y recomendaciones. «Buscar en mis listas» localiza el título en tus fuentes. |
 | **TorBox** | API key cifrada, estado de la cuenta, lista de descargas, añadir enlaces magnet propios, eliminar y reproducir archivos. |
 | **Real-Debrid** | Inicio de sesión con código de dispositivo (OAuth, con renovación automática) o token privado. Torrents, descargas y desrestricción de enlaces propios. |
+| **Addons** | Torrentio, Comet y Magnetar ya configurados en **español latino** (primero 🇲🇽 Latino y luego 🇪🇸 Español), cada uno en tres variantes: **TorBox**, **Real-Debrid** y **solo torrents**. Fuentes con insignias de colores: ⚡ en caché, 4K/1080p, HDR/DV, idioma, códec, audio, tamaño, seeders y fuente. También admite addons propios por URL. |
+| **Calificaciones** | Pósters **RPDB** con notas impresas (clave gratuita incluida o la tuya) y **Rotten Tomatoes**, IMDb y Metacritic en cada ficha (vía OMDb). |
 | **Ajustes** | General, Reproductor, Cuentas, Listas y Sistema (versión, compilación, diagnóstico y registro de errores). |
 | **ACTUALIZAR APLICACIÓN** | Consulta GitHub Releases, compara versiones, muestra novedades y tamaño, descarga, verifica SHA-256 y paquete, y abre el instalador de Android (siempre pide confirmación). |
 | **Acciones rápidas** | Actualizar listas IPTV, actualizar EPG, actualizar metadatos TMDB, limpiar caché y comprobar conexiones. |
@@ -59,6 +61,7 @@ Proyecto multimódulo con Clean Architecture: cada integración es un módulo in
 ```
 app/         Interfaz Compose (pantallas, navegación lateral, ajustes), inyección manual y Playback
 core/        Datos (Room), dominio (modelos, Outcome), ajustes (DataStore), seguridad (SecureStore cifrado), red y registro de errores
+addons/      Addons tipo Stremio: Torrentio, Comet y Magnetar (latino), lector de fuentes e insignias
 player/      PlayerActivity con ExoPlayer Media3, independiente del resto
 iptv/        Lector M3U, cliente Xtream Codes, lector XMLTV, repositorio y actualización programada (WorkManager)
 tmdb/        API TMDB v3 con Retrofit
