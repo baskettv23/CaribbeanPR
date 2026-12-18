@@ -31,6 +31,20 @@ class CaribbeanApp : Application() {
             ErrorLog.record("crash", error, "Cierre inesperado en ${thread.name}")
             previous?.uncaughtException(thread, error)
         }
+        // Al cerrar el reproductor se detiene el torrent y se borra lo descargado.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityDestroyed(activity: android.app.Activity) {
+                if (activity is com.caribbeanpr.player.PlayerActivity && com.caribbeanpr.torrent.TorrentEngine.isActive) {
+                    appScope.launch { com.caribbeanpr.torrent.TorrentEngine.stop() }
+                }
+            }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+        })
         appScope.launch {
             IptvScheduler.schedule(this@CaribbeanApp, Core.settings.current().autoUpdateHours)
         }

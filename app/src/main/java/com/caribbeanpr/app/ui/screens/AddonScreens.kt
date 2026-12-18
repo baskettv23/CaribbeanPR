@@ -375,7 +375,7 @@ fun StreamsScreen(route: Route.Streams) {
         }
     }
 
-    torrentChoice?.let { s -> TorrentDialog(s, onClose = { torrentChoice = null }) }
+    torrentChoice?.let { s -> TorrentDialog(s, route.title + episodeLabel, route.poster, historyKey, onClose = { torrentChoice = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -415,42 +415,73 @@ private fun StreamCard(s: ParsedStream, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TorrentDialog(s: ParsedStream, onClose: () -> Unit) {
+private fun TorrentDialog(s: ParsedStream, title: String, poster: String?, historyKey: String, onClose: () -> Unit) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val magnet = s.magnet ?: return
+    var progress by remember { mutableStateOf<com.caribbeanpr.torrent.TorrentProgress?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        progress = null
+        com.caribbeanpr.torrent.TorrentEngine.stop()
+    }
+
     AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Fuente solo torrent") },
+        onDismissRequest = { if (job == null) onClose() },
+        title = { Text(if (job != null) "Preparando torrent" else "Fuente torrent (P2P)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(s.title, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Esta fuente no pasa por debrid. Puedes enviarla a TorBox para verla desde Nube cuando termine, o abrirla en una app de torrents instalada (TorrServe, LibreTorrent, Stremio…).",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (container.torbox.hasKey()) {
-                    AccentButton("Enviar a TorBox", onClick = {
-                        scope.launch {
-                            container.playback.sendToTorBox(magnet)
-                                .onOk { context.toast("Enviado a TorBox. Lo verás en Nube."); onClose() }
+                Text(s.title, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val p = progress
+                if (job != null && p != null) {
+                    Text(p.stage)
+                    androidx.compose.material3.LinearProgressIndicator(progress = { p.buffered }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "Búfer ${(p.buffered * 100).toInt()}% · ${p.peers} pares · ${com.caribbeanpr.addons.ParsedStream.formatBytes(p.speedBytes.toLong())}/s",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    SoftButton("Cancelar", onClick = { cancel() })
+                } else if (job != null) {
+                    CircularProgressIndicator()
+                    SoftButton("Cancelar", onClick = { cancel() })
+                } else {
+                    Text(
+                        "Se reproduce aquí mismo con el motor de torrents de la app. Empieza cuando hay suficiente búfer; lo descargado se borra al cerrar el reproductor. " +
+                            "Mientras se ve, la app comparte partes del archivo con otros usuarios (así funciona BitTorrent).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    AccentButton("▶ Reproducir aquí", onClick = {
+                        progress = com.caribbeanpr.torrent.TorrentProgress("Iniciando…", 0f, 0, 0)
+                        job = scope.launch {
+                            container.playback.playTorrent(s, title, poster, historyKey) { progress = it }
+                                .onOk { onClose() }
                                 .onErr { context.toast(it) }
+                            job = null
+                            progress = null
                         }
                     })
+                    if (container.torbox.hasKey()) {
+                        SoftButton("Enviar a TorBox", onClick = {
+                            scope.launch {
+                                container.playback.sendToTorBox(magnet)
+                                    .onOk { context.toast("Enviado a TorBox. Lo verás en Nube."); onClose() }
+                                    .onErr { context.toast(it) }
+                            }
+                        })
+                    }
+                    SoftButton("Copiar enlace magnet", onClick = {
+                        clipboard.setText(AnnotatedString(magnet))
+                        context.toast("Magnet copiado")
+                    })
                 }
-                SoftButton("Abrir en app de torrents", onClick = {
-                    if (!container.playback.openMagnetExternally(magnet)) context.toast("No hay ninguna app de torrents instalada")
-                    onClose()
-                })
-                SoftButton("Copiar enlace magnet", onClick = {
-                    clipboard.setText(AnnotatedString(magnet))
-                    context.toast("Magnet copiado")
-                })
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
+        confirmButton = { if (job == null) TextButton(onClick = onClose) { Text("Cerrar") } },
     )
 }
 

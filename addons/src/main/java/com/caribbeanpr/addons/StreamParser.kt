@@ -58,6 +58,7 @@ data class ParsedStream(
     val source: String?,
     val url: String?,
     val magnet: String?,
+    val fileIdx: Int? = null,
 ) {
     val isTorrentOnly: Boolean get() = url == null && magnet != null
 
@@ -209,6 +210,7 @@ object StreamParser {
             source = source,
             url = s.url,
             magnet = magnet,
+            fileIdx = s.fileIdx,
         )
     }
 

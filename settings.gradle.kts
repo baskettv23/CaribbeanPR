@@ -25,4 +25,5 @@ include(
     ":realdebrid",
     ":updater",
     ":addons",
+    ":torrent",
 )

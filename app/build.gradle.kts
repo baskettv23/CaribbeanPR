@@ -72,6 +72,7 @@ dependencies {
     implementation(project(":realdebrid"))
     implementation(project(":updater"))
     implementation(project(":addons"))
+    implementation(project(":torrent"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

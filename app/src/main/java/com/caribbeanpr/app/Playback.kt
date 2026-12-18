@@ -74,6 +74,13 @@ class Playback(private val context: Context, private val container: AppContainer
                 is Outcome.Ok -> r.value.download
                 is Outcome.Err -> throw UserFacingException(r.message)
             }
+            ref.startsWith("torrent:") -> {
+                val saved = Core.secure.get(SecureStore.Keys.historyUrl(item.key))
+                    ?: throw UserFacingException("Este torrent ya no está disponible. Ábrelo otra vez desde sus fuentes.")
+                val magnet = saved.substringBefore('\n')
+                val idx = saved.substringAfter('\n', "").toIntOrNull()
+                com.caribbeanpr.torrent.TorrentEngine.prepare(context, magnet, idx) {}
+            }
             ref.startsWith("secure:") -> Core.secure.get(SecureStore.Keys.historyUrl(item.key))
                 ?: throw UserFacingException("Este enlace ya no está disponible. Ábrelo otra vez desde sus fuentes.")
             else -> container.iptv.resolve(item.playlistId, ref)
@@ -93,6 +100,24 @@ class Playback(private val context: Context, private val container: AppContainer
             remember(historyKey, title, poster, null, "secure:$historyKey", ContentKind.MOVIE)
             launch(url, title, historyKey, live = false)
         }
+
+    /**
+     * Reproduce un torrent dentro de la app: el motor interno descarga en orden y el
+     * reproductor lo ve como un video normal. [onProgress] informa del búfer y los pares.
+     */
+    suspend fun playTorrent(
+        stream: ParsedStream,
+        title: String,
+        poster: String?,
+        historyKey: String,
+        onProgress: (com.caribbeanpr.torrent.TorrentProgress) -> Unit,
+    ): Outcome<Unit> = outcome("play.torrent") {
+        val magnet = stream.magnet ?: throw UserFacingException("Esta fuente no tiene enlace magnet")
+        val url = com.caribbeanpr.torrent.TorrentEngine.prepare(context, magnet, stream.fileIdx, onProgress)
+        Core.secure.put(SecureStore.Keys.historyUrl(historyKey), magnet + "\n" + (stream.fileIdx ?: ""))
+        remember(historyKey, title, poster, null, "torrent:$historyKey", ContentKind.MOVIE)
+        launch(url, title, historyKey, live = false)
+    }
 
     /** Envía un magnet a TorBox para descargarlo en la nube (luego se ve desde Nube). */
     suspend fun sendToTorBox(magnet: String): Outcome<Unit> = container.torbox.addMagnet(magnet)
